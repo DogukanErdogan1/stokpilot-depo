@@ -31,6 +31,29 @@ Parolayı değiştirmek için `.env` içindeki `ADMIN_EMAIL` ve `ADMIN_PASSWORD`
 
 Bun ile geliştirme sunucusu: `bun install` ve `bun run dev:bun`.
 
+## Veritabanı yedekleme ve geri yükleme
+
+Bu komutları API klasöründe çalıştır. Hedef veritabanı `DATABASE_PATH` ayarından okunur. Varsayılan veritabanı `data/inventory.sqlite` dosyasıdır.
+
+```powershell
+npm run build
+npm run db:backup
+```
+
+Yedek, veritabanının yanındaki `backups` klasörüne tarihli bir `.sqlite` dosyası olarak yazılır. Sunucu çalışırken de yedek alınabilir. Farklı bir hedef için `npm run db:backup -- "D:/yedekler/stokpilot.sqlite"` kullan. Mevcut bir dosyanın üzerine yazılmaz.
+
+Geri yüklemeden önce StokPilot sunucusunu ve aynı veritabanını kullanan diğer işlemleri durdur. Ardından yedeğin gerçek dosya yolunu ver:
+
+```powershell
+npm run db:restore -- "D:/yedekler/stokpilot.sqlite" --offline
+```
+
+Komut yedeği doğrular ve mevcut veritabanının ayrı bir yedeğini alır. Geri yükleme tüm çalışma alanlarını yedeğin alındığı tarihe döndürür. Açık oturumlar geri yüklenmez. Sunucuyu yeniden başlatıp yedekteki kullanıcı hesabıyla giriş yap.
+
+Mevcut veritabanı hasar nedeniyle yedeklenemiyorsa, `DATABASE_PATH` ayarını yeni bir dosya yoluna yönlendir ve geri yükleme komutunu tekrar çalıştır. Böylece hasarlı dosya inceleme için saklanır.
+
+Yedekler işletme verilerini ve parola özetlerini içerir. Erişimi sınırlı bir klasörde sakla. Railway'de kalıcı disk yoksa yedek dosyasının bir kopyasını servis dışında tut.
+
 ## CSV ile toplu ürün ekleme
 
 Yönetici olarak **Ürünler → CSV ile ürün ekle** ekranından şablonu indir. `SKU` ve `Ürün adı` zorunludur. Kategori, birim, barkod, birim maliyet, minimum stok ve açıklama isteğe bağlıdır. Birim maliyeti tam TL olarak, SKU ve barkodu ise baştaki sıfırları koruyacak biçimde metin olarak gir. Virgül, noktalı virgül ve sekmeyle ayrılmış dosyalar desteklenir. Bir dosya 500 KB ve 2.000 ürün satırıyla sınırlıdır.

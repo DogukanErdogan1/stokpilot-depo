@@ -1,5 +1,10 @@
 node_modules
 dist
 data
+**/*.sqlite
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/*.sqlite-journal
+**/.stokpilot-backup-*
 .env
 npm-debug.log

@@ -12,6 +12,8 @@
     "sync:ui": "node scripts/sync-ui.mjs",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "build": "tsc -p tsconfig.json",
+    "db:backup": "node dist/database-maintenance.js backup",
+    "db:restore": "node dist/database-maintenance.js restore",
     "admin:reset": "node dist/admin-password.js",
     "start": "node dist/server.js",
     "test": "npm run build && node --test scripts/*.test.mjs"
