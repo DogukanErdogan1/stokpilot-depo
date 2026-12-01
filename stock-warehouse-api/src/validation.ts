@@ -176,18 +176,32 @@ export const updateWarehouseSchema = z.object({
   message: "En az bir alan göndermelisiniz.",
 });
 
+const lotCode = z.string().trim().min(1).max(64);
+export const stockLotQuerySchema = z.object({
+  ...paginationShape,
+  warehouseId: z.string().uuid().optional(),
+  productId: z.string().uuid().optional(),
+  q: z.string().trim().max(160).optional(),
+  status: z.enum(["all", "expired", "soon", "valid"]).default("all"),
+});
+
 export const createMovementSchema = z.object({
   type: z.enum(["INBOUND", "OUTBOUND"]),
   productId: z.string().uuid(),
   warehouseId: z.string().uuid(),
   quantity: z.coerce.number().int().positive(),
   note: optionalText(500),
-});
+  lotCode: lotCode.optional(),
+  expiresOn: calendarDate.optional(),
+}).refine(({ type, lotCode, expiresOn }) => type === "INBOUND"
+  ? Boolean(lotCode) === Boolean(expiresOn)
+  : expiresOn === undefined, "Stok girişinde parti numarası ve son kullanma tarihini birlikte gir.");
 
 export const adjustmentSchema = z.object({
   productId: z.string().uuid(),
   warehouseId: z.string().uuid(),
   countedQuantity: z.coerce.number().int().nonnegative(),
+  lotCode: lotCode.optional(),
   note: optionalText(500),
 });
 
@@ -220,6 +234,7 @@ export const transferSchema = z.object({
   productId: z.string().uuid(),
   sourceWarehouseId: z.string().uuid(),
   targetWarehouseId: z.string().uuid(),
+  lotCode: lotCode.optional(),
   quantity: z.coerce.number().int().positive(),
   note: optionalText(500),
 });

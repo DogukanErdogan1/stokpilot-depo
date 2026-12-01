@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db.js";
 import { AppError } from "./errors.js";
+import { findLot, planLotChange, recordLotChanges, type LotDelta } from "./stock-lots.js";
 
 type MovementType = "INBOUND" | "OUTBOUND" | "ADJUSTMENT" | "TRANSFER_IN" | "TRANSFER_OUT";
 export type MovementActor = { id: string; fullName: string };
@@ -13,6 +14,9 @@ type StockChange = {
   type: MovementType;
   note?: string | null;
   referenceId?: string | null;
+  lotCode?: string;
+  expiresOn?: string;
+  lots?: LotDelta[];
 };
 
 function ensureProductAndWarehouse(workspaceId: string, productId: string, warehouseId: string): void {
@@ -27,7 +31,7 @@ function ensureProductAndWarehouse(workspaceId: string, productId: string, wareh
   if (warehouse.archived) throw new AppError(409, "WAREHOUSE_ARCHIVED", "Arşivlenmiş depoda stok işlemi yapılamaz.");
 }
 
-function applyStockChange(workspaceId: string, change: StockChange): { movementId: string; balance: number } {
+function applyStockChange(workspaceId: string, change: StockChange) {
   ensureProductAndWarehouse(workspaceId, change.productId, change.warehouseId);
 
   const current = db.prepare(`
@@ -41,6 +45,7 @@ function applyStockChange(workspaceId: string, change: StockChange): { movementI
   if (nextQuantity < 0) {
     throw new AppError(409, "INSUFFICIENT_STOCK", "İşlem için depoda yeterli stok yok.");
   }
+  const lots = planLotChange(workspaceId, change, current?.quantity ?? 0);
 
   db.prepare(`
     INSERT INTO inventory_balances (workspace_id, product_id, warehouse_id, quantity)
@@ -68,7 +73,8 @@ function applyStockChange(workspaceId: string, change: StockChange): { movementI
     change.actor.fullName,
   );
 
-  return { movementId, balance: nextQuantity };
+  recordLotChanges(change.warehouseId, movementId, lots);
+  return { movementId, balance: nextQuantity, lots };
 }
 
 export function createStockMovement(workspaceId: string, actor: MovementActor, input: {
@@ -78,6 +84,8 @@ export function createStockMovement(workspaceId: string, actor: MovementActor, i
   quantity: number;
   note?: string | null;
   referenceId?: string;
+  lotCode?: string;
+  expiresOn?: string;
 }) {
   const quantityDelta = input.type === "INBOUND" ? input.quantity : -input.quantity;
   const transaction = db.transaction(() => applyStockChange(workspaceId, {
@@ -94,13 +102,16 @@ export function adjustInventory(workspaceId: string, actor: MovementActor, input
   countedQuantity: number;
   note?: string | null;
   referenceId?: string;
+  lotCode?: string;
 }) {
   const transaction = db.transaction(() => {
     ensureProductAndWarehouse(workspaceId, input.productId, input.warehouseId);
     const current = db.prepare(`
       SELECT quantity FROM inventory_balances WHERE workspace_id = ? AND product_id = ? AND warehouse_id = ?
     `).get(workspaceId, input.productId, input.warehouseId) as { quantity: number } | undefined;
-    const quantityDelta = input.countedQuantity - (current?.quantity ?? 0);
+    const lot = input.lotCode ? findLot(workspaceId, input.productId, input.warehouseId, input.lotCode) : undefined;
+    if (input.lotCode && !lot) throw new AppError(404, "LOT_NOT_FOUND", "Parti bulunamadı.");
+    const quantityDelta = input.countedQuantity - (lot?.quantity ?? current?.quantity ?? 0);
 
     if (quantityDelta === 0) {
       throw new AppError(409, "NO_ADJUSTMENT_REQUIRED", "Sayım miktarı mevcut stokla aynı.");
@@ -114,6 +125,7 @@ export function adjustInventory(workspaceId: string, actor: MovementActor, input
       type: "ADJUSTMENT",
       note: input.note,
       referenceId: input.referenceId,
+      lotCode: input.lotCode,
     });
   });
   return transaction.immediate();
@@ -125,6 +137,7 @@ export function transferStock(workspaceId: string, actor: MovementActor, input: 
   targetWarehouseId: string;
   quantity: number;
   note?: string | null;
+  lotCode?: string;
 }) {
   if (input.sourceWarehouseId === input.targetWarehouseId) {
     throw new AppError(400, "SAME_WAREHOUSE", "Kaynak ve hedef depo aynı olamaz.");
@@ -140,6 +153,7 @@ export function transferStock(workspaceId: string, actor: MovementActor, input: 
       type: "TRANSFER_OUT",
       note: input.note,
       referenceId,
+      lotCode: input.lotCode,
     });
     const target = applyStockChange(workspaceId, {
       productId: input.productId,
@@ -149,6 +163,7 @@ export function transferStock(workspaceId: string, actor: MovementActor, input: 
       type: "TRANSFER_IN",
       note: input.note,
       referenceId,
+      lots: source.lots.map(({ id, delta }) => ({ id, delta: -delta })),
     });
     return { referenceId, source, target };
   });

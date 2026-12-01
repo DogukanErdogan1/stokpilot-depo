@@ -66,6 +66,14 @@ Dosya seçildiğinde önizleme satır numarasıyla hataları, yinelenen SKU veya
 
 Kamera HTTPS veya cihazın kendi localhost adresinde kullanılabilir. Kamera görüntüsü tarayıcıda işlenir. `GET /api/products/by-barcode?code=...` oturumun çalışma alanındaki aktif ürünü kodla eşleştirir. Yeni demo hesaplarında ürün SKU’ları örnek barkod olarak tanımlanır.
 
+## Parti ve son kullanma tarihi
+
+**Stok işlemi → Stok girişi** ekranında parti numarası ve son kullanma tarihini birlikte doldur. Bir ürünün aynı parti numarası, depolar arasında aynı tarihi taşır. İki alan da boş bırakılırsa giriş partisiz kaydedilir. Önceden girilmiş stoklar ve satın alma formundan teslim alınan miktarlar partisiz kalır.
+
+**Partiler ve SKT** ekranı elde kalan partileri depo, ürün ve tarih durumuna göre listeler. Son kullanma günü geçerli sayılır. Tarihi bugün veya önümüzdeki 30 gün içinde dolacak partiler ayrı filtrelenebilir. Stok çıkışında parti seçilmezse önce tarihi en yakın geçerli partiler, ardından partisiz stok kullanılır. Transfer parti numarasını ve tarihi korur. Hareket geçmişi ve CSV çıktısı kullanılan partileri gösterir.
+
+Tarihi geçmiş ürünü imha ettiğinde ilgili parti için **Sayım düzeltmesi** aç ve kalan fiziksel miktarı gir. Toplam depo sayımı, kayıtlı parti toplamının altına iniyorsa önce ilgili partiler tek tek düzeltilmelidir.
+
 ## Depo sayımı
 
 **Depo sayımı** ekranında depoyu seç ve fiziki miktarı saydığın ürünlere gir. Üründen hiç kalmadıysa `0` yaz. Boş satırlar sayım dışında kalır. Girilen miktarları taslağa kaydedip sonra **Sayım geçmişi → Devam et** ile devam edebilirsin.

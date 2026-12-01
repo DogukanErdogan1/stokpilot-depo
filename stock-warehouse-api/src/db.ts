@@ -82,6 +82,29 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
   );
 
+  CREATE TABLE IF NOT EXISTS stock_lots (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    code TEXT NOT NULL COLLATE NOCASE,
+    expires_on TEXT NOT NULL,
+    UNIQUE (workspace_id, product_id, code)
+  );
+  CREATE TABLE IF NOT EXISTS stock_lot_balances (
+    lot_id TEXT NOT NULL REFERENCES stock_lots(id) ON DELETE CASCADE,
+    warehouse_id TEXT NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+    quantity INTEGER NOT NULL CHECK (quantity >= 0),
+    PRIMARY KEY (lot_id, warehouse_id)
+  );
+  CREATE TABLE IF NOT EXISTS stock_movement_lots (
+    movement_id TEXT NOT NULL REFERENCES stock_movements(id) ON DELETE CASCADE,
+    lot_id TEXT NOT NULL REFERENCES stock_lots(id) ON DELETE RESTRICT,
+    quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
+    PRIMARY KEY (movement_id, lot_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_lot_balances_warehouse ON stock_lot_balances(warehouse_id, lot_id);
+  CREATE INDEX IF NOT EXISTS idx_movement_lots_lot ON stock_movement_lots(lot_id);
+
   CREATE TABLE IF NOT EXISTS stock_counts (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

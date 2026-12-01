@@ -8,6 +8,7 @@ import { adjustInventory, createStockMovement, transferStock } from "./inventory
 import { finishStockCount, listStockCountItems, listStockCounts, saveStockCountItems, startStockCount } from "./stock-count-service.js";
 import { stockReport } from "./stock-reports.js";
 import { insertProduct } from "./product-service.js";
+import { listStockLots } from "./stock-lots.js";
 import {
   adjustmentSchema,
   barcodeQuerySchema,
@@ -22,6 +23,7 @@ import {
   idParamsSchema,
   inventoryQuerySchema,
   stockAlertQuerySchema,
+  stockLotQuerySchema,
   movementListQuerySchema,
   productListQuerySchema,
   saveCountItemsSchema,
@@ -55,6 +57,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
   app.get("/api/products", async request => listProducts(getWorkspaceId(request), parse(productListQuerySchema, request.query)));
   app.get("/api/stock-alerts", async request => listStockAlerts(getWorkspaceId(request), parse(stockAlertQuerySchema, request.query)));
+  app.get("/api/stock-lots", async request => listStockLots(getWorkspaceId(request), parse(stockLotQuerySchema, request.query)));
 
   app.get("/api/products/by-barcode", async request => {
     const { code } = parse(barcodeQuerySchema, request.query);

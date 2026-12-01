@@ -16,6 +16,11 @@ const totalPrefix = `WITH totals AS (
   FROM inventory_balances ib JOIN warehouses w ON w.id = ib.warehouse_id AND w.workspace_id = ib.workspace_id
   WHERE ib.workspace_id = ? AND w.archived = 0 GROUP BY ib.product_id
 )`;
+const movementLotDetails = `(SELECT group_concat(detail, ', ') FROM (
+  SELECT l.code || ' (' || abs(ml.quantity_delta) || ')' AS detail
+  FROM stock_movement_lots ml JOIN stock_lots l ON l.id = ml.lot_id
+  WHERE ml.movement_id = sm.id ORDER BY l.expires_on, l.code, l.id
+))`;
 export function searchPattern(text: string): string {
   return `%${text.normalize("NFKC").toLocaleLowerCase("tr-TR").replace(/[\\%_]/g, "\\$&")}%`;
 }
@@ -154,7 +159,7 @@ function movementSql(workspaceId: string, query: MovementQuery): SqlQuery {
 }
 export function listMovements(workspaceId: string, query: MovementQuery) {
   return pageRows(movementSql(workspaceId, query), `sm.id, sm.type, sm.quantity_delta AS quantityDelta,
-    sm.note, sm.reference_id AS referenceId, sm.created_at AS createdAt, sm.actor_user_id AS actorId, sm.actor_name AS actorName,
+    sm.note, ${movementLotDetails} AS lotDetails, sm.reference_id AS referenceId, sm.created_at AS createdAt, sm.actor_user_id AS actorId, sm.actor_name AS actorName,
     p.id AS productId, p.name AS productName, p.sku, p.unit, p.symbol,
     w.id AS warehouseId, w.name AS warehouseName, w.code AS warehouseCode`, query.page, query.pageSize);
 }
@@ -228,9 +233,9 @@ export function exportRows(workspaceId: string, view: "products" | "inventory" |
   let sql: SqlQuery, columns: string, headings: string[], rowValues: (row: Row) => unknown[];
   if (view === "movements") {
     sql = movementSql(workspaceId, query as MovementQuery);
-    columns = "sm.created_at, p.name, p.sku, sm.type, w.name AS warehouseName, sm.quantity_delta, p.unit, sm.note, sm.actor_name";
-    headings = ["Tarih", "Ürün", "SKU", "İşlem", "Depo", "Miktar", "Birim", "Açıklama", "İşlemi yapan"];
-    rowValues = r => [r.created_at, r.name, r.sku, r.type, r.warehouseName, r.quantity_delta, r.unit, r.note, r.actor_name];
+    columns = `sm.created_at, p.name, p.sku, sm.type, w.name AS warehouseName, sm.quantity_delta, p.unit, sm.note, sm.actor_name, ${movementLotDetails} AS lotDetails`;
+    headings = ["Tarih", "Ürün", "SKU", "İşlem", "Depo", "Miktar", "Birim", "Açıklama", "İşlemi yapan", "Parti"];
+    rowValues = r => [r.created_at, r.name, r.sku, r.type, r.warehouseName, r.quantity_delta, r.unit, r.note, r.actor_name, r.lotDetails];
   } else {
     const filters = query as StockQuery;
     sql = stockSql(workspaceId, { ...filters, archived: view === "products" && filters.archived }, view);
