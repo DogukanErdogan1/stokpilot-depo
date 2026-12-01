@@ -74,6 +74,14 @@ Kamera HTTPS veya cihazın kendi localhost adresinde kullanılabilir. Kamera gö
 
 Tarihi geçmiş ürünü imha ettiğinde ilgili parti için **Sayım düzeltmesi** aç ve kalan fiziksel miktarı gir. Toplam depo sayımı, kayıtlı parti toplamının altına iniyorsa önce ilgili partiler tek tek düzeltilmelidir.
 
+## Yeniden sipariş önerileri
+
+**Sipariş önerileri** ekranında depoyu, geçmiş çıkış dönemini ve tahmini tedarik süresini seç. Varsayılan değerler 30 tamamlanmış gün ve 7 günlük tedarik süresidir. Yalnızca normal stok çıkışları tüketim sayılır. Stok kaydı, dönem içinde çıkışı veya açık siparişi bulunan ürün ve depo çiftleri değerlendirilir.
+
+Önerilen miktar = yukarı yuvarlanan teslimat süresi tüketimi + minimum stok − kullanılabilir stok − süresinde beklenen teslimatlar. Yalnızca sıfırdan büyük sonuçlar gösterilir. Mevcut stoka süresi geçmiş partiler dahil edilmez. Açık veya kısmen teslim alınmış siparişlerin yalnızca kalan miktarı kullanılır. Teslimat tarihi geçmiş, tarihi belirsiz veya tedarik süresinden sonraki teslimatlar ayrı gösterilir.
+
+Yönetici **Forma aktar** ile ürünü, depoyu ve önerilen miktarı yeni satın alma siparişine aktarabilir. Miktar değiştirilebilir. Tedarikçiyi ve alış fiyatını seçip formu kaydettiğinde sipariş oluşur.
+
 ## Depo sayımı
 
 **Depo sayımı** ekranında depoyu seç ve fiziki miktarı saydığın ürünlere gir. Üründen hiç kalmadıysa `0` yaz. Boş satırlar sayım dışında kalır. Girilen miktarları taslağa kaydedip sonra **Sayım geçmişi → Devam et** ile devam edebilirsin.

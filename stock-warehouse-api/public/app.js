@@ -12,6 +12,7 @@ let showArchivedProducts = false;
 let showArchivedWarehouses = false;
 const warehouseFilters = {location:null, sort:"name"};
 const lotFilters = { warehouseId: "", status: "all" };
+let reorderFilters = { warehouseId: "", historyDays: "30", leadDays: "7" };
 const notificationFilters = { type: "all", warehouse: "all", category: "all", overstockFactor: "3" };
 const notificationPage = { page: 1, pageSize: 6, total: 0, totalPages: 1, items: [], loading: false, error: "", request: 0 };
 
@@ -266,7 +267,7 @@ function newRequestId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const listPages = Object.fromEntries(["products", "inventory", "movements", "warehouses", "lots"].map(view => [view, {
+const listPages = Object.fromEntries(["products", "inventory", "movements", "warehouses", "lots", "reorder"].map(view => [view, {
   page: 1, pageSize: 25, total: 0, totalPages: 1, items: [], key: "", loading: false, error: "", request: 0, controller: null, timer: null, deferred: false,
 }]));
 const metric = key => Number(state.summary?.metrics?.[key] || 0);
@@ -279,6 +280,12 @@ function listParams(view) {
   const page = listPages[view];
   const params = new URLSearchParams({ page: String(page?.page || 1), pageSize: String(page?.pageSize || 25) });
   if (currentSearch.trim()) params.set("q", currentSearch.trim());
+  if (view === "reorder") {
+    for (const [name, value] of Object.entries(reorderFilters)) {
+      if (value) params.set(name, value);
+    }
+    return params;
+  }
   if (view === "lots") {
     params.set("status", lotFilters.status);
     if (lotFilters.warehouseId) params.set("warehouseId", lotFilters.warehouseId);
@@ -326,7 +333,7 @@ async function loadListPage(view) {
   const controller = new AbortController(), request = ++page.request;
   page.controller = controller; page.key = key; page.loading = true; page.error = "";
   try {
-    const endpoint = { movements: "stock-movements", lots: "stock-lots" }[view] || view;
+    const endpoint = { movements: "stock-movements", lots: "stock-lots", reorder: "reorder-suggestions" }[view] || view;
     const result = await api(`/${endpoint}?${key}`, { signal: controller.signal });
     if (request !== page.request || key !== listParams(view).toString()) return;
     page.items = view === "products" ? result.items.map(normalizeProduct)
@@ -364,7 +371,7 @@ function paginationControls(view) {
   const candidates = [...new Set([1, p.totalPages, ...Array.from({length:5}, (_,i) => p.page + i - 2)])].filter(n => n >= 1 && n <= p.totalPages).sort((a,b) => a-b);
   const button = (page,label,extra="") => `<button class="page-button ${page === p.page ? "is-current" : ""}" type="button" data-action="go-page" data-page="${page}" ${extra} ${disabled ? "disabled" : ""}>${label}</button>`;
   const numbers = candidates.map((n,i) => `${i && n > candidates[i-1] + 1 ? '<span class="page-ellipsis" aria-hidden="true">…</span>' : ""}${button(n,number(n),`aria-label="${n}. sayfa" ${n === p.page ? 'aria-current="page"' : ""}`)}`).join("");
-  return `<div class="pagination-bar"><div class="pagination-settings"><label for="${view}-page-size">Sayfada <select id="${view}-page-size" data-page-size ${p.loading ? "disabled" : ""}>${[10,25,50,100].map(size => `<option value="${size}" ${size === p.pageSize ? "selected" : ""}>${size}</option>`).join("")}</select> kayıt</label><span class="pagination-summary" role="status" aria-live="polite">${p.loading ? "Yükleniyor…" : `${number(start)}–${number(end)} / ${number(p.total)} kayıt`}</span></div><nav class="pagination-nav" aria-label="${({products:"Ürün",inventory:"Stok",movements:"Hareket",warehouses:"Depo",lots:"Parti"})[view]} sayfaları">${button(p.page-1,"‹",`aria-label="Önceki sayfa" ${p.page <= 1 ? "disabled" : ""}`)}${numbers}${button(p.page+1,"›",`aria-label="Sonraki sayfa" ${p.page >= p.totalPages ? "disabled" : ""}`)}</nav></div>`;
+  return `<div class="pagination-bar"><div class="pagination-settings"><label for="${view}-page-size">Sayfada <select id="${view}-page-size" data-page-size ${p.loading ? "disabled" : ""}>${[10,25,50,100].map(size => `<option value="${size}" ${size === p.pageSize ? "selected" : ""}>${size}</option>`).join("")}</select> kayıt</label><span class="pagination-summary" role="status" aria-live="polite">${p.loading ? "Yükleniyor…" : `${number(start)}–${number(end)} / ${number(p.total)} kayıt`}</span></div><nav class="pagination-nav" aria-label="${({products:"Ürün",inventory:"Stok",movements:"Hareket",warehouses:"Depo",lots:"Parti",reorder:"Öneri"})[view]} sayfaları">${button(p.page-1,"‹",`aria-label="Önceki sayfa" ${p.page <= 1 ? "disabled" : ""}`)}${numbers}${button(p.page+1,"›",`aria-label="Sonraki sayfa" ${p.page >= p.totalPages ? "disabled" : ""}`)}</nav></div>`;
 }
 
 const movementPickerState={page:1,total:0,totalPages:1,loading:false,error:"",controller:null,request:0,timer:null};
@@ -478,7 +485,7 @@ async function logout() {
 
 function setView(view, { preserveSearch = false } = {}) {
   closeTopbarPopovers();
-  const allowed = ["overview", "inventory", "products", "warehouses", "movements", "counts", "reports", "suppliers", "purchases", "lots"];
+  const allowed = ["overview", "inventory", "products", "warehouses", "movements", "counts", "reports", "suppliers", "purchases", "lots", "reorder"];
   if (canManageTeam()) allowed.push("team");
   const nextView = allowed.includes(view) ? view : "overview";
   if (nextView !== currentView && !preserveSearch) { currentSearch = ""; $("#global-search").value = ""; }
@@ -611,6 +618,36 @@ function renderInventory() {
     <section class="panel table-panel"><div class="table-scroll"><table class="data-table"><thead><tr><th>ÜRÜN</th><th>DEPO</th><th>MEVCUT</th><th>MİNİMUM</th><th>DEPO DURUMU</th><th></th></tr></thead><tbody>${body}</tbody></table></div>${paginationControls("inventory")}</section>`;
 }
 
+function renderReorder() {
+  const page = listPages.reorder;
+  const average = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
+  const rows = page.items.map(row => `<tr>
+    <td><strong>${esc(row.productName)}</strong><br><small>${esc(row.sku)}</small></td>
+    <td>${esc(row.warehouseName)}</td>
+    <td><strong>${number(row.available)} ${esc(row.unit)}</strong>${row.expiredQuantity ? `<br><small>${number(row.expiredQuantity)} tarihi geçmiş</small>` : ""}</td>
+    <td>${average.format(row.dailyOutbound)} / gün<br><small>${number(row.leadDemand)} teslimata kadar</small></td>
+    <td>${number(row.minimum)}</td>
+    <td>${number(row.dueQuantity)}${row.otherPendingQuantity ? `<br><small>${number(row.otherPendingQuantity)} bu hesaba dahil değil</small>` : ""}</td>
+    <td><strong>${number(row.suggestedQuantity)} ${esc(row.unit)}</strong></td>
+    <td>${canEditCatalog() ? `<button type="button" class="button button-small" data-action="purchase-from-reorder" data-id="${esc(row.productId)}" data-warehouse-id="${esc(row.warehouseId)}">Forma aktar</button>` : ""}</td>
+  </tr>`).join("");
+  const empty = '<tr><td colspan="8"><div class="empty-state"><strong>Sipariş önerisi yok</strong>Seçilen depolarda kayıtlı stok, çıkış veya açık siparişi olan ürünler değerlendirilir.</div></td></tr>';
+  return `${pageHeading("SATIN ALMA", "Yeniden sipariş önerileri", "Hangi depoya ne kadar sipariş vereceğini planla.")}
+    <section class="panel warehouse-search-panel" aria-label="Sipariş önerisi ayarları">
+      <form id="reorder-filters" class="warehouse-filter-grid">
+        <label class="warehouse-filter-field" for="reorder-warehouse"><span>Depo</span><select id="reorder-warehouse" name="warehouseId"><option value="">Tüm depolar</option>${warehouseOptions(reorderFilters.warehouseId)}</select></label>
+        <label class="warehouse-filter-field" for="reorder-history"><span>Çıkış geçmişi</span><select id="reorder-history" name="historyDays">${[7,14,30,60,90].map(days => `<option value="${days}" ${String(days) === reorderFilters.historyDays ? "selected" : ""}>${days} gün</option>`).join("")}</select></label>
+        <label class="warehouse-filter-field form-field" for="reorder-lead"><span>Tedarik süresi (gün)</span><input id="reorder-lead" name="leadDays" type="number" required min="1" max="90" step="1" value="${esc(reorderFilters.leadDays)}"></label>
+        <button type="submit" class="button button-primary">Hesapla</button>
+      </form>
+      <p class="filter-note">Öneri, teslimata kadarki tahmini çıkış ve minimum stoktan kullanılabilir stok ile süresinde beklenen teslimatları düşer. Tarihi geçmiş partiler kullanılabilir stoka dahil edilmez.</p>
+    </section>
+    <div class="page-toolbar"><div class="page-toolbar-left">${pageSearchControl("reorder-search", "Ürün veya SKU ara...")}</div><span class="table-count">${number(page.total)} öneri</span></div>
+    <section class="panel table-panel" aria-busy="${page.loading}"><div class="table-scroll"><table class="data-table"><thead><tr>
+      <th>ÜRÜN</th><th>DEPO</th><th>KULLANILABİLİR</th><th>TAHMİNİ ÇIKIŞ</th><th>MİNİMUM</th><th>SÜRESİNDE BEKLENEN</th><th>ÖNERİLEN</th><th></th>
+    </tr></thead><tbody>${tableNotice("reorder", 8) || rows || empty}</tbody></table></div>${paginationControls("reorder")}</section>`;
+}
+
 function renderLots() {
   const page = listPages.lots;
   const statuses = { all: "Tüm partiler", expired: "Tarihi geçmiş", soon: "30 gün içinde", valid: "30 günden uzun süre var" };
@@ -681,10 +718,10 @@ function renderMovements() {
 }
 
 function render() {
-  const views = {overview:["Genel bakış",renderOverview],inventory:["Stok durumu",renderInventory],products:["Ürünler",renderProducts],warehouses:["Depolar",renderWarehouses],movements:["Hareketler",renderMovements],counts:["Depo sayımı",renderStockCounts],team:["Ekip",renderTeam],reports:["Raporlar",renderStockReports],suppliers:["Tedarikçiler",renderSuppliers],purchases:["Satın alma",renderPurchases],lots:["Partiler ve SKT",renderLots]};
+  const views = {overview:["Genel bakış",renderOverview],inventory:["Stok durumu",renderInventory],products:["Ürünler",renderProducts],warehouses:["Depolar",renderWarehouses],movements:["Hareketler",renderMovements],counts:["Depo sayımı",renderStockCounts],team:["Ekip",renderTeam],reports:["Raporlar",renderStockReports],suppliers:["Tedarikçiler",renderSuppliers],purchases:["Satın alma",renderPurchases],lots:["Partiler ve SKT",renderLots],reorder:["Yeniden sipariş önerileri",renderReorder]};
   if (!Object.hasOwn(views, currentView) || (currentView === "team" && !canManageTeam())) currentView = "overview";
   const focused=document.activeElement;
-  const preserve=focused?.matches?.("#product-search, #inventory-search, #movement-search, #warehouse-search, #warehouse-location-filter, #warehouse-sort, #stock-count-search, #lot-search, #lot-warehouse, #lot-status, [data-page-size]") ? {id:focused.id,start:focused.selectionStart,end:focused.selectionEnd} : null;
+  const preserve=focused?.matches?.("#product-search, #inventory-search, #movement-search, #warehouse-search, #warehouse-location-filter, #warehouse-sort, #stock-count-search, #lot-search, #lot-warehouse, #lot-status, #reorder-search, #reorder-lead, [data-page-size]") ? {id:focused.id,start:focused.selectionStart,end:focused.selectionEnd} : null;
   ensureListPage(currentView);
   if (currentView === "counts") ensureStockCountView();
   if (currentView === "team") ensureTeam();
@@ -1237,6 +1274,18 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("submit", (event) => {
+  if (event.target.matches("#reorder-filters")) {
+    event.preventDefault();
+    const values = new FormData(event.target);
+    reorderFilters = {
+      warehouseId: String(values.get("warehouseId") || ""),
+      historyDays: String(values.get("historyDays")),
+      leadDays: String(values.get("leadDays")),
+    };
+    reloadList();
+    $("#reorder-lead")?.focus({ preventScroll: true });
+    return;
+  }
   if (event.target.matches("#purchasing-filter")) {
     event.preventDefault();
     const view = event.target.dataset.viewName;
@@ -1318,7 +1367,7 @@ document.addEventListener("input", (event) => {
   }
   if (event.target.matches("#movement-barcode")) { stopBarcodeLookup(); stopBarcodeCamera(); setBarcodeStatus(""); return; }
   if(event.target.matches("#movement-product-search")){scheduleMovementProductSearch(event.target.value);return;}
-  if(event.target.matches("#global-search, #product-search, #inventory-search, #movement-search, #warehouse-search, #lot-search")){
+  if(event.target.matches("#global-search, #product-search, #inventory-search, #movement-search, #warehouse-search, #lot-search, #reorder-search")){
     currentSearch=event.target.value;$("#global-search").value=currentSearch;
     if(["overview", "counts", "team", "reports", "suppliers", "purchases"].includes(currentView)){currentView="products";location.hash="products";$("#sidebar").classList.remove("open");}
     reloadList({delay:250});

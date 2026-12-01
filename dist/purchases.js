@@ -192,20 +192,20 @@ function purchasingPicker(kind, label, placeholder) {
     <div id="purchase-results-${kind}" class="purchase-picker-results" aria-live="polite" hidden></div></div>`;
 }
 
-function addPurchaseLine(product) {
+function addPurchaseLine(product, quantity = 1) {
   if (purchaseEditor.lines.has(product.id)) return;
   if (purchaseEditor.lines.size >= 100) { showToast("Bir sipariş en fazla 100 ürün içerebilir."); return; }
-  purchaseEditor.lines.set(product.id, { product, quantity: "1", price: "" });
+  purchaseEditor.lines.set(product.id, { product, quantity: String(quantity), price: "" });
   renderPurchaseLines();
 }
 
-function showPurchaseForm({ supplier, product } = {}) {
+function showPurchaseForm({ supplier, product, warehouseId, quantity } = {}) {
   if (!activeWarehouses().length) { showToast("Sipariş açmak için aktif bir depo gerekli."); return; }
   purchaseModal("Satın alma siparişi oluştur", "Tedarikçiyi, teslimat deposunu ve sipariş kalemlerini seç.", "purchase-order-form",
     `<div class="form-grid">${purchasingPicker("supplier", "Tedarikçi", "Tedarikçi adıyla ara…")}
     <p class="purchase-selection form-field full" id="purchase-selected-supplier"></p>
     <div class="form-field"><label for="purchase-warehouse">Teslimat deposu</label><select id="purchase-warehouse" name="warehouseId" required>
-      <option value="">Depo seç</option>${warehouseOptions()}</select></div>
+      <option value="">Depo seç</option>${warehouseOptions(warehouseId)}</select></div>
     <div class="form-field"><label for="purchase-expected">Beklenen teslimat</label><input id="purchase-expected" name="expectedDate" type="date"></div>
     ${purchasingPicker("product", "Siparişe ürün ekle", "Ürün adı, SKU veya barkod ara…")}
     <div class="form-field full" id="purchase-lines"></div>
@@ -214,7 +214,7 @@ function showPurchaseForm({ supplier, product } = {}) {
   purchaseEditor = { requestId: newRequestId(), supplier: supplier || null, lines: new Map(),
     searches: { product: {}, supplier: {} } };
   showSelectedSupplier();
-  if (product) addPurchaseLine(product);
+  if (product) addPurchaseLine(product, quantity);
   else renderPurchaseLines();
   if (!supplier) void searchPurchasePicker("supplier", "");
 }
@@ -385,6 +385,15 @@ function handlePurchaseAction(action, target) {
   if (action === "purchase-from-alert") {
     const product = productById(id);
     if (product) startPurchaseWith({ product });
+  }
+  if (action === "purchase-from-reorder") {
+    const row = listPages.reorder.items.find(item => item.productId === id && item.warehouseId === target.dataset.warehouseId);
+    if (!row) return;
+    startPurchaseWith({
+      product: { id: row.productId, name: row.productName, sku: row.sku, unit: row.unit },
+      warehouseId: row.warehouseId,
+      quantity: row.suggestedQuantity,
+    });
   }
   if (action === "purchase-remove-line" && purchaseEditor) {
     purchaseEditor.lines.delete(id);

@@ -69,6 +69,13 @@ const paginationShape = {
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 };
 export const teamListQuerySchema = z.object(paginationShape);
+export const reorderQuerySchema = z.object({
+  ...paginationShape,
+  warehouseId: z.string().uuid().optional(),
+  q: z.string().trim().max(160).optional(),
+  historyDays: z.coerce.number().int().min(7).max(90).default(30),
+  leadDays: z.coerce.number().int().min(1).max(90).default(7),
+});
 const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
