@@ -80,6 +80,7 @@ const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }, "Geçerli bir tarih seç.");
+const lotCode = z.string().trim().min(1).max(64);
 export const stockReportQuerySchema = z.object({
   ...paginationShape,
   pageSize: z.coerce.number().int().min(1).max(100).default(10),
@@ -124,7 +125,14 @@ export const createPurchaseSchema = z.object({
 });
 export const receivePurchaseSchema = z.object({
   requestId: z.string().uuid(),
-  items: z.array(z.object({ itemId: z.string().uuid(), quantity: purchaseQuantity })).min(1).max(100)
+  items: z.array(z.object({
+    itemId: z.string().uuid(),
+    quantity: purchaseQuantity,
+    lotCode: lotCode.optional(),
+    expiresOn: calendarDate.optional(),
+  }).refine(item => Boolean(item.lotCode) === Boolean(item.expiresOn), {
+    path: ["expiresOn"], message: "Parti numarası ve son kullanma tarihini birlikte gir.",
+  })).min(1).max(100)
     .refine(items => new Set(items.map(item => item.itemId)).size === items.length, "Her teslimat kalemi bir kez girilebilir."),
 });
 export const stockListQuerySchema = z.object({
@@ -183,7 +191,6 @@ export const updateWarehouseSchema = z.object({
   message: "En az bir alan göndermelisiniz.",
 });
 
-const lotCode = z.string().trim().min(1).max(64);
 export const stockLotQuerySchema = z.object({
   ...paginationShape,
   warehouseId: z.string().uuid().optional(),

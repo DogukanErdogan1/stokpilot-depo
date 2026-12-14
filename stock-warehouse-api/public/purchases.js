@@ -143,7 +143,11 @@ function renderPurchaseDetail() {
     <section class="panel purchase-panel"><header class="panel-header"><div><h2 class="panel-title">Teslimat geçmişi</h2>
       <p class="panel-subtitle">${receiptCount > receipts.length ? `Son ${number(receipts.length)} / ${number(receiptCount)} teslimat` : `${number(receiptCount)} teslimat`}</p></div></header>
       ${receipts.length ? `<ul class="purchase-deliveries">${receipts.map(receipt => `<li><strong>${dateTime(receipt.createdAt)} · ${esc(receipt.actorName)}</strong>
-        <small>${receipt.items.map(item => `${esc(item.name)} (${number(item.quantity)} ${esc(item.unit)})`).join(" · ")}</small></li>`).join("")}</ul>`
+        <small>${receipt.items.map(item => {
+          const lot = item.lotCode && item.expiresOn
+            ? ` · Parti ${esc(item.lotCode)}, SKT ${esc(item.expiresOn.split("-").reverse().join("."))}` : "";
+          return `${esc(item.name)} (${number(item.quantity)} ${esc(item.unit)}${lot})`;
+        }).join(" · ")}</small></li>`).join("")}</ul>`
         : '<p class="purchase-empty">Henüz bir teslimat alınmadı.</p>'}</section>`;
 }
 
@@ -283,11 +287,16 @@ function updatePurchasingInput(input) {
 function showReceiptForm() {
   const { order, items } = purchaseDetail.data;
   purchaseModal("Teslim al", `${purchaseNumber(order.number)} · ${esc(order.warehouseName)}`, "purchase-receipt-form",
-    `<p class="purchase-selection">Gelen miktarları gir. Boş bıraktığın kalemler sonraki teslimata kalır.</p>
+    `<p class="purchase-selection">Gelen miktarları gir. Partili ürünlerde parti numarası ve son kullanma tarihini birlikte doldur. Aynı ürün farklı partilerde geldiyse her partiyi ayrı teslimat olarak kaydet.</p>
     <ul class="purchase-lines receipt-lines">${items.filter(item => item.received < item.quantity).map(item => `<li>
       <div class="purchase-product"><strong>${esc(item.name)}</strong><small>Kalan ${number(item.quantity - item.received)} ${esc(item.unit)}</small></div>
-      <label for="receipt-${item.id}">Gelen miktar</label>
-      <input id="receipt-${item.id}" name="${item.id}" type="number" min="0" max="${item.quantity - item.received}" step="1" inputmode="numeric"></li>`).join("")}</ul>`,
+      <div class="receipt-field form-field"><label for="receipt-${item.id}">Gelen miktar</label>
+        <input id="receipt-${item.id}" name="${item.id}" data-receipt-item="${item.id}" type="number" min="0" max="${item.quantity - item.received}" step="1" inputmode="numeric"></div>
+      <div class="receipt-field form-field"><label for="receipt-lot-${item.id}">Parti numarası</label>
+        <input id="receipt-lot-${item.id}" name="lot-${item.id}" maxlength="64"></div>
+      <div class="receipt-field form-field"><label for="receipt-date-${item.id}">Son kullanma tarihi</label>
+        <input id="receipt-date-${item.id}" name="date-${item.id}" type="date"></div>
+      </li>`).join("")}</ul>`,
     "Teslimatı kaydet", order.id);
   $("#purchase-receipt-form").dataset.requestId = newRequestId();
 }
@@ -328,7 +337,16 @@ async function savePurchasingForm(form) {
       return;
     }
     if (form.id === "purchase-receipt-form") {
-      const items = Object.entries(values).map(([itemId, quantity]) => ({ itemId, quantity: Number(quantity) })).filter(item => item.quantity > 0);
+      const items = [];
+      for (const field of $$("[data-receipt-item]", form)) {
+        const { receiptItem: itemId } = field.dataset;
+        const quantity = Number(values[itemId]);
+        const lotCode = String(values[`lot-${itemId}`] || "").trim();
+        const expiresOn = String(values[`date-${itemId}`] || "");
+        if (!quantity && (lotCode || expiresOn)) throw new Error("Parti bilgisi girilen kaleme gelen miktarı da yaz.");
+        if (Boolean(lotCode) !== Boolean(expiresOn)) throw new Error("Parti numarası ve son kullanma tarihini birlikte gir.");
+        if (quantity > 0) items.push({ itemId, quantity, ...(lotCode ? { lotCode, expiresOn } : {}) });
+      }
       if (!items.length) throw new Error("En az bir ürün için gelen miktarı gir.");
       await api(`/purchase-orders/${encodeURIComponent(id)}/receipts`, { method: "POST", body: JSON.stringify({ requestId: form.dataset.requestId, items }) });
       if (currentUser !== user) return;

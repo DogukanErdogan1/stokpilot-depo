@@ -99,10 +99,16 @@ function receiveOrder(workspaceId: string, actor: MovementActor, id: string, inp
     const existing = db.prepare("SELECT id FROM purchase_receipts WHERE order_id = ? AND request_id = ?")
       .get(id, input.requestId) as { id: string } | undefined;
     if (existing) {
-      const rows = db.prepare("SELECT item_id AS itemId, quantity FROM purchase_receipt_items WHERE receipt_id = ?")
-        .all(existing.id) as ReceiptInput["items"];
-      const received = new Map(rows.map(item => [item.itemId, item.quantity]));
-      if (received.size !== input.items.length || !input.items.every(item => received.get(item.itemId) === item.quantity)) {
+      const rows = db.prepare(`SELECT item_id AS itemId, quantity, lot_code AS lotCode, expires_on AS expiresOn
+        FROM purchase_receipt_items WHERE receipt_id = ?`).all(existing.id) as Array<{
+          itemId: string; quantity: number; lotCode: string | null; expiresOn: string | null;
+        }>;
+      const received = new Map(rows.map(item => [item.itemId, item]));
+      const matches = input.items.every(item => {
+        const saved = received.get(item.itemId);
+        return saved?.quantity === item.quantity && saved.lotCode === (item.lotCode ?? null) && saved.expiresOn === (item.expiresOn ?? null);
+      });
+      if (received.size !== input.items.length || !matches) {
         throw new AppError(409, "RECEIPT_REQUEST_USED", "Bu istekle farklı bir teslimat kaydedilmiş. Teslimat geçmişini kontrol et.");
       }
       return { order, receiptId: existing.id, created: false };
@@ -112,7 +118,8 @@ function receiveOrder(workspaceId: string, actor: MovementActor, id: string, inp
     const receiptId = randomUUID();
     db.prepare("INSERT INTO purchase_receipts (id, order_id, request_id, actor_name) VALUES (?, ?, ?, ?)")
       .run(receiptId, id, input.requestId, actor.fullName);
-    const addLine = db.prepare("INSERT INTO purchase_receipt_items (receipt_id, item_id, quantity) VALUES (?,?,?)");
+    const addLine = db.prepare(`INSERT INTO purchase_receipt_items (receipt_id, item_id, quantity, lot_code, expires_on)
+      VALUES (?, ?, ?, ?, ?)`);
     const updateLine = db.prepare("UPDATE purchase_order_items SET received = received + ? WHERE id = ?");
     for (const line of input.items) {
       const item = items.get(line.itemId);
@@ -122,9 +129,10 @@ function receiveOrder(workspaceId: string, actor: MovementActor, id: string, inp
       }
       createStockMovement(workspaceId, actor, {
         productId: item.productId, warehouseId: order.warehouseId, type: "INBOUND", quantity: line.quantity,
+        lotCode: line.lotCode, expiresOn: line.expiresOn,
         referenceId: receiptId, note: `${orderNumber(order.number)} satın alma teslimatı`,
       });
-      addLine.run(receiptId, item.id, line.quantity);
+      addLine.run(receiptId, item.id, line.quantity, line.lotCode ?? null, line.expiresOn ?? null);
       updateLine.run(line.quantity, item.id);
     }
     db.prepare(`UPDATE purchase_orders SET status = CASE WHEN
@@ -141,7 +149,7 @@ function getOrderDetail(workspaceId: string, id: string) {
       COUNT(ri.item_id) AS itemCount FROM purchase_receipts r JOIN purchase_receipt_items ri ON ri.receipt_id = r.id
       WHERE r.order_id = ? GROUP BY r.id ORDER BY r.created_at DESC, r.rowid DESC LIMIT 10`)
       .all(id) as Array<{ id: string; actorName: string; createdAt: string; itemCount: number }>;
-    const receiptItems = db.prepare(`SELECT i.name, i.unit, ri.quantity FROM purchase_receipt_items ri
+    const receiptItems = db.prepare(`SELECT i.name, i.unit, ri.quantity, ri.lot_code AS lotCode, ri.expires_on AS expiresOn FROM purchase_receipt_items ri
       JOIN purchase_order_items i ON i.id = ri.item_id WHERE ri.receipt_id = ? ORDER BY i.name COLLATE NOCASE, i.id`);
     const { total } = db.prepare("SELECT COUNT(*) AS total FROM purchase_receipts WHERE order_id = ?").get(id) as { total: number };
     return { order, items: orderItems(id), receipts: receipts.map(receipt => ({ ...receipt, items: receiptItems.all(receipt.id) })), receiptCount: total };

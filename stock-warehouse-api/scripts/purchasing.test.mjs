@@ -107,6 +107,40 @@ test("order creation leaves inventory unchanged; attributed partial receipts are
   assert.deepEqual(filtered.items.map(item => item.id), [order.id]);
 });
 
+test("receipt lot and expiry reach inventory and history without duplicate stock on retry", async () => {
+  const { admin, receiver, viewer, depot, parts, orderInput } = await setup();
+  const { id } = await call(admin, "POST", "/purchase-orders", 201, orderInput);
+  const path = `/purchase-orders/${id}`;
+  const before = await call(viewer, "GET", path, 200);
+  const [first, second] = parts.map(part => before.items.find(item => item.productId === part.id));
+  const line = { itemId: first.id, quantity: 60, lotCode: "LOT-A", expiresOn: "2099-02-28" };
+  await call(receiver, "POST", path + "/receipts", 400, {
+    requestId: randomUUID(), items: [{ ...line, expiresOn: undefined }],
+  });
+  const payload = { requestId: randomUUID(), items: [line] };
+  const accepted = await call(receiver, "POST", path + "/receipts", 201, payload);
+  assert.equal((await call(receiver, "POST", path + "/receipts", 200, payload)).receiptId, accepted.receiptId);
+  const replay = await call(receiver, "POST", path + "/receipts", 409, {
+    ...payload, items: [{ ...line, lotCode: "LOT-B" }],
+  });
+  assert.equal(replay.error.code, "RECEIPT_REQUEST_USED");
+  const conflict = await call(receiver, "POST", path + "/receipts", 409, {
+    requestId: randomUUID(), items: [
+      { itemId: second.id, quantity: 2, lotCode: "ROLLBACK", expiresOn: "2099-02-28" },
+      { ...line, quantity: 10, expiresOn: "2099-03-01" },
+    ],
+  });
+  assert.equal(conflict.error.code, "LOT_DATE_MISMATCH");
+  const detail = await call(viewer, "GET", path, 200);
+  assert.equal(detail.receiptCount, 1);
+  assert.deepEqual(detail.receipts[0].items[0], { name: first.name, unit: first.unit, quantity: 60, lotCode: "LOT-A", expiresOn: "2099-02-28" });
+  assert.equal(detail.items.find(item => item.id === second.id).received, 0);
+  const lots = (await call(viewer, "GET", `/stock-lots?warehouseId=${depot.id}`, 200)).items;
+  assert.deepEqual(lots.map(lot => [lot.code, lot.expiresOn, lot.quantity]), [["LOT-A", "2099-02-28", 60]]);
+  const movements = (await call(viewer, "GET", "/stock-movements", 200)).items;
+  assert.deepEqual(movements.map(move => [move.referenceId, move.lotDetails]), [[accepted.receiptId, "LOT-A (60)"]]);
+});
+
 test("a failed receipt rolls back every line and closing a partial order preserves received stock", async () => {
   const { admin, receiver, viewer, depot, parts, orderInput } = await setup();
   const { id } = await call(admin, "POST", "/purchase-orders", 201, orderInput);

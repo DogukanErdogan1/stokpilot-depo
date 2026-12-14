@@ -221,6 +221,8 @@ addColumnIfMissing("warehouses", "workspace_id", "TEXT REFERENCES workspaces(id)
 addColumnIfMissing("inventory_balances", "workspace_id", "TEXT REFERENCES workspaces(id) ON DELETE CASCADE");
 addColumnIfMissing("inventory_balances", "revision", "INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0)");
 addColumnIfMissing("stock_movements", "workspace_id", "TEXT REFERENCES workspaces(id) ON DELETE CASCADE");
+addColumnIfMissing("purchase_receipt_items", "lot_code", "TEXT");
+addColumnIfMissing("purchase_receipt_items", "expires_on", "TEXT");
 
 const unassignedUsers = db.prepare(`
   SELECT id, full_name AS fullName FROM users WHERE workspace_id IS NULL ORDER BY created_at, id

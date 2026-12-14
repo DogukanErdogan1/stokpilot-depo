@@ -12,6 +12,7 @@ function environment(responder) {
  const elements=new Map(),listeners={},requests=[];
  const element=()=>({id:'',innerHTML:'',value:'',textContent:'',hidden:false,inert:false,style:{},isConnected:true,type:'search',selectionStart:0,selectionEnd:0,matches(){return false;},classList:{add(){},remove(){},toggle(){}},getAttribute(){return null;},setAttribute(){},removeAttribute(){},focus(){},append(){},addEventListener(){},remove(){},setSelectionRange(){},querySelector(selector){return get(selector);},querySelectorAll(){return [];} });
  const get=selector=>{if(!elements.has(selector))elements.set(selector,element());return elements.get(selector);};
+ get("#notification-popover").hidden = true;
  const document={querySelector:get,querySelectorAll(){return [];},getElementById:get,body:element(),documentElement:element(),activeElement:element(),createElement:element,addEventListener(type,listener){listeners[type]=listener;}};
  const window={scrollX:0,scrollY:350,scrollTo(position){this.lastScroll=position;},addEventListener(){}};
  const overview={metrics:{productCount:10000,criticalCount:200,totalQuantity:50000},warehouses:[{id:'w1',code:'IST',name:'İstanbul',archived:0,count:50000}],alerts:[],recentMovements:[],categories:['Elektronik']};

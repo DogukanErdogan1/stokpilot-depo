@@ -68,7 +68,7 @@ Kamera HTTPS veya cihazın kendi localhost adresinde kullanılabilir. Kamera gö
 
 ## Parti ve son kullanma tarihi
 
-**Stok işlemi → Stok girişi** ekranında parti numarası ve son kullanma tarihini birlikte doldur. Bir ürünün aynı parti numarası, depolar arasında aynı tarihi taşır. İki alan da boş bırakılırsa giriş partisiz kaydedilir. Önceden girilmiş stoklar ve satın alma formundan teslim alınan miktarlar partisiz kalır.
+**Stok işlemi → Stok girişi** veya **Satın alma → Teslim al** ekranında parti numarası ve son kullanma tarihini birlikte doldur. Bir ürünün aynı parti numarası, depolar arasında aynı tarihi taşır. İki alan da boş bırakılırsa giriş partisiz kaydedilir. Aynı sipariş kalemi farklı partilerde geldiyse her partiyi ayrı bir kısmi teslimat olarak kaydet.
 
 **Partiler ve SKT** ekranı elde kalan partileri depo, ürün ve tarih durumuna göre listeler. Son kullanma günü geçerli sayılır. Tarihi bugün veya önümüzdeki 30 gün içinde dolacak partiler ayrı filtrelenebilir. Stok çıkışında parti seçilmezse önce tarihi en yakın geçerli partiler, ardından partisiz stok kullanılır. Transfer parti numarasını ve tarihi korur. Hareket geçmişi ve CSV çıktısı kullanılan partileri gösterir.
 
