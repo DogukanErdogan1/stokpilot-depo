@@ -138,10 +138,18 @@ export function findProductByBarcode(workspaceId: string, barcode: string) {
 }
 export function listInventory(workspaceId: string, query: StockQuery) {
   const result = pageRows(stockSql(workspaceId, { ...query, archived: false }, "inventory"), `${productColumns},
-    w.id AS warehouseId, COALESCE(b.quantity, 0) AS quantity`, query.page, query.pageSize);
-  const uniqueProducts = [...new Map(result.items.map(({warehouseId, quantity, ...product}) => [product.id, product])).values()];
+    w.id AS warehouseId, COALESCE(b.quantity, 0) AS quantity,
+    (SELECT COALESCE(SUM(r.quantity), 0) FROM active_reservations r
+      WHERE r.workspace_id = p.workspace_id AND r.product_id = p.id AND r.warehouse_id = w.id) AS reserved,
+    (SELECT COALESCE(SUM(lb.quantity), 0) FROM stock_lots l JOIN stock_lot_balances lb ON lb.lot_id = l.id
+      WHERE l.workspace_id = p.workspace_id AND l.product_id = p.id AND lb.warehouse_id = w.id
+        AND l.expires_on < date('now', '+3 hours')) AS expiredQuantity`, query.page, query.pageSize);
+  const uniqueProducts = [...new Map(result.items.map(({warehouseId, quantity, reserved, expiredQuantity, ...product}) => [product.id, product])).values()];
   const products = new Map(enrichProducts(workspaceId, uniqueProducts).map(p => [p.id, p]));
-  return { ...result, items: result.items.map(row => ({ product: products.get(row.id), warehouseId: row.warehouseId, quantity: row.quantity })) };
+  return { ...result, items: result.items.map(({id, warehouseId, quantity, reserved, expiredQuantity}) => ({
+    product: products.get(id), warehouseId, quantity, reserved, expiredQuantity,
+    available: Math.max(0, quantity - reserved - expiredQuantity),
+  })) };
 }
 function movementSql(workspaceId: string, query: MovementQuery): SqlQuery {
   const conditions = ["sm.workspace_id = ?"], values: Array<string | number> = [workspaceId];

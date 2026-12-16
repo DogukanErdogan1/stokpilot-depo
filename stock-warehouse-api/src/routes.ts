@@ -10,6 +10,7 @@ import { stockReport } from "./stock-reports.js";
 import { insertProduct } from "./product-service.js";
 import { listStockLots } from "./stock-lots.js";
 import { listReorderSuggestions } from "./reorder-service.js";
+import { closeReservation, createReservation, listReservations } from "./reservations.js";
 import {
   adjustmentSchema,
   barcodeQuerySchema,
@@ -26,6 +27,8 @@ import {
   stockAlertQuerySchema,
   stockLotQuerySchema,
   reorderQuerySchema,
+  reservationQuerySchema,
+  reservationSchema,
   movementListQuerySchema,
   productListQuerySchema,
   saveCountItemsSchema,
@@ -235,6 +238,19 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const actor = getRequestUser(request);
     return finishStockCount(actor.workspaceId, actor, id, parse(finishCountSchema, request.body));
   });
+
+  app.get("/api/reservations", async request =>
+    listReservations(getWorkspaceId(request), parse(reservationQuerySchema, request.query)));
+  app.post("/api/reservations", async (request, reply) => {
+    const actor = getRequestUser(request);
+    return reply.code(201).send(createReservation(actor.workspaceId, actor, parse(reservationSchema, request.body)));
+  });
+  for (const action of ["ship", "cancel"] as const) {
+    app.post(`/api/reservations/:id/${action}`, async request => {
+      const actor = getRequestUser(request);
+      return closeReservation(actor.workspaceId, actor, parse(idParamsSchema, request.params).id, action);
+    });
+  }
 
   app.post("/api/stock-movements", async (request, reply) => {
     const actor = getRequestUser(request);

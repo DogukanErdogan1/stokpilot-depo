@@ -267,7 +267,7 @@ function newRequestId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const listPages = Object.fromEntries(["products", "inventory", "movements", "warehouses", "lots", "reorder"].map(view => [view, {
+const listPages = Object.fromEntries(["products", "inventory", "movements", "warehouses", "lots", "reservations", "reorder"].map(view => [view, {
   page: 1, pageSize: 25, total: 0, totalPages: 1, items: [], key: "", loading: false, error: "", request: 0, controller: null, timer: null, deferred: false,
 }]));
 const metric = key => Number(state.summary?.metrics?.[key] || 0);
@@ -276,10 +276,16 @@ const normalizeProduct = p => ({ ...p, minimum: p.minimumStockQuantity, archived
 const normalizeMovement = m => ({ ...m, delta: m.quantityDelta, at: m.createdAt,
   product: { id: m.productId, name: m.productName, sku: m.sku, unit: m.unit, symbol: m.symbol },
 });
+let reservationStatus = "";
+const reservationLabels = { ACTIVE: "Aktif", SHIPPED: "Sevk edildi", CANCELLED: "İptal edildi", EXPIRED: "Süresi doldu" };
 function listParams(view) {
   const page = listPages[view];
   const params = new URLSearchParams({ page: String(page?.page || 1), pageSize: String(page?.pageSize || 25) });
   if (currentSearch.trim()) params.set("q", currentSearch.trim());
+  if (view === "reservations") {
+    if (reservationStatus) params.set("status", reservationStatus);
+    return params;
+  }
   if (view === "reorder") {
     for (const [name, value] of Object.entries(reorderFilters)) {
       if (value) params.set(name, value);
@@ -371,7 +377,7 @@ function paginationControls(view) {
   const candidates = [...new Set([1, p.totalPages, ...Array.from({length:5}, (_,i) => p.page + i - 2)])].filter(n => n >= 1 && n <= p.totalPages).sort((a,b) => a-b);
   const button = (page,label,extra="") => `<button class="page-button ${page === p.page ? "is-current" : ""}" type="button" data-action="go-page" data-page="${page}" ${extra} ${disabled ? "disabled" : ""}>${label}</button>`;
   const numbers = candidates.map((n,i) => `${i && n > candidates[i-1] + 1 ? '<span class="page-ellipsis" aria-hidden="true">…</span>' : ""}${button(n,number(n),`aria-label="${n}. sayfa" ${n === p.page ? 'aria-current="page"' : ""}`)}`).join("");
-  return `<div class="pagination-bar"><div class="pagination-settings"><label for="${view}-page-size">Sayfada <select id="${view}-page-size" data-page-size ${p.loading ? "disabled" : ""}>${[10,25,50,100].map(size => `<option value="${size}" ${size === p.pageSize ? "selected" : ""}>${size}</option>`).join("")}</select> kayıt</label><span class="pagination-summary" role="status" aria-live="polite">${p.loading ? "Yükleniyor…" : `${number(start)}–${number(end)} / ${number(p.total)} kayıt`}</span></div><nav class="pagination-nav" aria-label="${({products:"Ürün",inventory:"Stok",movements:"Hareket",warehouses:"Depo",lots:"Parti",reorder:"Öneri"})[view]} sayfaları">${button(p.page-1,"‹",`aria-label="Önceki sayfa" ${p.page <= 1 ? "disabled" : ""}`)}${numbers}${button(p.page+1,"›",`aria-label="Sonraki sayfa" ${p.page >= p.totalPages ? "disabled" : ""}`)}</nav></div>`;
+  return `<div class="pagination-bar"><div class="pagination-settings"><label for="${view}-page-size">Sayfada <select id="${view}-page-size" data-page-size ${p.loading ? "disabled" : ""}>${[10,25,50,100].map(size => `<option value="${size}" ${size === p.pageSize ? "selected" : ""}>${size}</option>`).join("")}</select> kayıt</label><span class="pagination-summary" role="status" aria-live="polite">${p.loading ? "Yükleniyor…" : `${number(start)}–${number(end)} / ${number(p.total)} kayıt`}</span></div><nav class="pagination-nav" aria-label="${({products:"Ürün",inventory:"Stok",movements:"Hareket",warehouses:"Depo",lots:"Parti",reservations:"Rezervasyon",reorder:"Öneri"})[view]} sayfaları">${button(p.page-1,"‹",`aria-label="Önceki sayfa" ${p.page <= 1 ? "disabled" : ""}`)}${numbers}${button(p.page+1,"›",`aria-label="Sonraki sayfa" ${p.page >= p.totalPages ? "disabled" : ""}`)}</nav></div>`;
 }
 
 const movementPickerState={page:1,total:0,totalPages:1,loading:false,error:"",controller:null,request:0,timer:null};
@@ -485,7 +491,7 @@ async function logout() {
 
 function setView(view, { preserveSearch = false } = {}) {
   closeTopbarPopovers();
-  const allowed = ["overview", "inventory", "products", "warehouses", "movements", "counts", "reports", "suppliers", "purchases", "lots", "reorder"];
+  const allowed = ["overview", "inventory", "products", "warehouses", "movements", "counts", "reports", "suppliers", "purchases", "lots", "reservations", "reorder"];
   if (canManageTeam()) allowed.push("team");
   const nextView = allowed.includes(view) ? view : "overview";
   if (nextView !== currentView && !preserveSearch) { currentSearch = ""; $("#global-search").value = ""; }
@@ -607,10 +613,76 @@ function inventoryRows() {
   return page.loading || page.error ? [] : page.items;
 }
 
+function renderReservations() {
+  const page = listPages.reservations;
+  const create = canChangeStock() ? '<button class="button button-primary" data-view="inventory">Stoktan ürün seç</button>' : "";
+  const rows = page.items.map((row, index) => {
+    const lots = row.lots.map(lot => `${esc(lot.code)} × ${number(lot.quantity)}`).join(" · ");
+    const remaining = row.quantity - row.lots.reduce((sum, lot) => sum + lot.quantity, 0);
+    const allocation = [lots, remaining ? `Partisiz × ${number(remaining)}` : ""].filter(Boolean).join(" · ");
+    const actions = row.status === "ACTIVE" && canChangeStock() ? `
+      <button class="button button-small button-primary" data-action="reservation-ship" data-index="${index}">Sevk et</button>
+      <button class="button button-small" data-action="reservation-cancel" data-index="${index}">İptal et</button>` : "";
+    return `<tr><td><strong>${esc(row.productName)}</strong><br><small>${esc(row.sku)} · ${esc(row.warehouseName)}</small></td>
+      <td>${esc(row.reference || "—")}</td><td><strong>${number(row.quantity)} ${esc(row.unit)}</strong><br><small>${allocation}</small></td>
+      <td>${reservationLabels[row.status]}<br><small>${row.expiresOn ? "Son gün " + esc(row.expiresOn.split("-").reverse().join(".")) : "Süresiz"}</small></td>
+      <td>${esc(row.createdBy)} · ${dateTime(row.createdAt)}${row.closedAt ? `<br><small>${esc(row.closedBy || "Sistem")} · ${dateTime(row.closedAt)}</small>` : ""}</td>
+      <td>${actions}</td></tr>`;
+  }).join("");
+  return `${pageHeading("ENVANTER", "Rezervasyonlar", "Stok durumunda Ayır ile ürün seç. Sevk ettiğinde fiziksel stok azalır.", create)}
+    <div class="page-toolbar"><div class="page-toolbar-left">${pageSearchControl("reservation-search", "Ürün, SKU veya referans ara...")}
+      <select class="filter-control" id="reservation-status" aria-label="Rezervasyon durumu"><option value="">Tüm durumlar</option>
+      ${Object.entries(reservationLabels).map(([key, label]) => `<option value="${key}" ${key === reservationStatus ? "selected" : ""}>${label}</option>`).join("")}</select>
+    </div></div>
+    <section class="panel table-panel"><div class="table-scroll"><table class="data-table"><thead><tr>
+      <th>ÜRÜN / DEPO</th><th>REFERANS</th><th>MİKTAR / PARTİ</th><th>DURUM</th><th>İŞLEM GEÇMİŞİ</th><th></th>
+    </tr></thead><tbody>${tableNotice("reservations", 6) || rows || '<tr><td colspan="6" class="empty-state">Rezervasyon bulunamadı.</td></tr>'}</tbody></table></div>${paginationControls("reservations")}</section>`;
+}
+
+function openReservation({ action, index }) {
+  if (!canChangeStock()) return;
+  const create = action === "reservation-create";
+  const ship = action === "reservation-ship";
+  const row = create ? inventoryRows()[index] : listPages.reservations.items[index];
+  if (!row) return;
+  const title = create ? "Stok ayır" : ship ? "Rezervasyonu sevk et" : "Rezervasyonu iptal et";
+  const fields = create ? `<div class="form-grid">
+    <div class="form-field"><label for="reserve-quantity">Miktar (${esc(row.product.unit)})</label>
+      <input id="reserve-quantity" name="quantity" type="number" required min="1" step="1" max="${row.available}" value="1">
+      <span class="field-hint">${number(row.available)} kullanılabilir</span></div>
+    <div class="form-field"><label for="reserve-date">Son gün (isteğe bağlı)</label><input type="date" id="reserve-date" name="expiresOn"></div>
+    <div class="form-field full"><label for="reserve-reference">Sipariş veya müşteri (isteğe bağlı)</label><input id="reserve-reference" name="reference" maxlength="120">
+      <span class="field-hint">Önce son kullanma tarihi en yakın uygun partiler ayrılır. Rezervasyon en geç ilk partinin son kullanma günü sonunda biter.</span></div></div>`
+    : `<p>${esc(row.reference || "")} · ${number(row.quantity)} ${esc(row.unit)} ${ship ? "stoktan düşülecek." : "yeniden kullanılabilir olacak."}</p>`;
+  $("#modal-root").innerHTML = `<div class="modal-backdrop" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <header class="modal-head"><div><h2 id="modal-title">${title}</h2><p>${esc(row.product?.name ?? row.productName)} · ${esc(row.warehouse?.name ?? row.warehouseName)}</p></div>
+    <button class="modal-close" data-action="close-modal" aria-label="Kapat">${icon("close")}</button></header>
+    <form id="reservation-form" class="modal-form">${fields}<div class="form-error" id="form-error" role="alert"></div>
+    <div class="modal-actions"><button type="button" class="button" data-action="close-modal">Vazgeç</button>
+    <button class="button button-primary" type="submit">${create ? "Ayır" : ship ? "Sevk et" : "İptal et"}</button></div></form></section></div>`;
+  const form = $("#reservation-form");
+  if (create) Object.assign(form.dataset, { requestId: newRequestId(), productId: row.product.id, warehouseId: row.warehouse.id });
+  else form.dataset.path = `/${encodeURIComponent(row.id)}/${ship ? "ship" : "cancel"}`;
+  beginModal();
+  $("input, button", form).focus();
+}
+
+async function saveReservation(form) {
+  const values = new FormData(form);
+  const { path, productId, warehouseId, requestId } = form.dataset;
+  const body = path ? {} : { requestId, productId, warehouseId, quantity: Number(values.get("quantity")),
+    reference: values.get("reference").trim() || undefined, expiresOn: values.get("expiresOn") || undefined };
+  const saved = await api("/reservations" + (path || ""), { method: "POST", body: JSON.stringify(body) });
+  if (form.isConnected) closeModal();
+  const message = saved?.expiresOn ? `Stok ayrıldı. Son gün ${saved.expiresOn.split("-").reverse().join(".")}.` : "Stok ayrıldı.";
+  showToast(path ? "Rezervasyon güncellendi." : message, path ? null : { label: "Rezervasyonlar", run: () => setView("reservations") });
+  try { await refreshState(); render(); } catch { showToast("İşlem kaydedildi. Güncel stok için sayfayı yenile."); }
+}
+
 function renderInventory() {
   const rows = inventoryRows();
-  const body = tableNotice("inventory",6) || (rows.length ? rows.map(({ product, warehouse, quantity }) => {
-    return `<tr><td><div class="product-cell">${productVisual(product)}<span class="product-name"><strong>${esc(product.name)}</strong><small>${esc(product.sku)}</small></span></div></td><td><span class="warehouse-mini"><span class="warehouse-dot">${esc(warehouse.code.slice(0, 2))}</span>${esc(warehouse.name)}</span></td><td><b class="qty-cell ${quantity === 0 ? "empty" : quantity <= product.minimum ? "low" : ""}">${number(quantity)} ${esc(product.unit)}</b></td><td>${number(product.minimum)} ${esc(product.unit)}</td><td>${statusPill(product, quantity)}</td><td>${canChangeStock() ? `<button class="button button-small" data-action="open-movement" data-product-id="${esc(product.id)}" data-warehouse-id="${esc(warehouse.id)}">İşlem ekle</button>` : ""}</td></tr>`;
+  const body = tableNotice("inventory",6) || (rows.length ? rows.map(({ product, warehouse, quantity, reserved = 0, available = quantity }, index) => {
+    return `<tr><td><div class="product-cell">${productVisual(product)}<span class="product-name"><strong>${esc(product.name)}</strong><small>${esc(product.sku)}</small></span></div></td><td><span class="warehouse-mini"><span class="warehouse-dot">${esc(warehouse.code.slice(0, 2))}</span>${esc(warehouse.name)}</span></td><td><b class="qty-cell ${quantity === 0 ? "empty" : quantity <= product.minimum ? "low" : ""}">${number(quantity)} ${esc(product.unit)}</b><br><small>${number(reserved)} rezerve · ${number(available)} kullanılabilir</small></td><td>${number(product.minimum)} ${esc(product.unit)}</td><td>${statusPill(product, quantity)}</td><td>${canChangeStock() ? `<button class="button button-small" data-action="open-movement" data-product-id="${esc(product.id)}" data-warehouse-id="${esc(warehouse.id)}">İşlem ekle</button> <button class="button button-small" data-action="reservation-create" data-index="${index}" ${available > 0 ? "" : "disabled"}>Ayır</button>` : ""}</td></tr>`;
   }).join("") : `<tr><td colspan="6"><div class="empty-state"><strong>Sonuç bulunamadı</strong>Seçili filtrelere uygun stok kaydı yok.<div class="empty-actions"><button class="button button-small" data-action="clear-stock-filters">Aramayı ve filtreleri temizle</button></div></div></td></tr>`);
   const actions = `<button class="button" data-action="export-csv">${icon("download")} CSV indir</button>${stockAction("Stok işlemi")}`;
   return `${pageHeading("ENVANTER", "Stok durumu", "Ürün bakiyelerini depo bazında incele.", actions)}
@@ -718,10 +790,10 @@ function renderMovements() {
 }
 
 function render() {
-  const views = {overview:["Genel bakış",renderOverview],inventory:["Stok durumu",renderInventory],products:["Ürünler",renderProducts],warehouses:["Depolar",renderWarehouses],movements:["Hareketler",renderMovements],counts:["Depo sayımı",renderStockCounts],team:["Ekip",renderTeam],reports:["Raporlar",renderStockReports],suppliers:["Tedarikçiler",renderSuppliers],purchases:["Satın alma",renderPurchases],lots:["Partiler ve SKT",renderLots],reorder:["Yeniden sipariş önerileri",renderReorder]};
+  const views = {overview:["Genel bakış",renderOverview],inventory:["Stok durumu",renderInventory],products:["Ürünler",renderProducts],warehouses:["Depolar",renderWarehouses],movements:["Hareketler",renderMovements],counts:["Depo sayımı",renderStockCounts],team:["Ekip",renderTeam],reports:["Raporlar",renderStockReports],suppliers:["Tedarikçiler",renderSuppliers],purchases:["Satın alma",renderPurchases],lots:["Partiler ve SKT",renderLots],reservations:["Rezervasyonlar",renderReservations],reorder:["Yeniden sipariş önerileri",renderReorder]};
   if (!Object.hasOwn(views, currentView) || (currentView === "team" && !canManageTeam())) currentView = "overview";
   const focused=document.activeElement;
-  const preserve=focused?.matches?.("#product-search, #inventory-search, #movement-search, #warehouse-search, #warehouse-location-filter, #warehouse-sort, #stock-count-search, #lot-search, #lot-warehouse, #lot-status, #reorder-search, #reorder-lead, [data-page-size]") ? {id:focused.id,start:focused.selectionStart,end:focused.selectionEnd} : null;
+  const preserve=focused?.matches?.("#product-search, #inventory-search, #movement-search, #warehouse-search, #warehouse-location-filter, #warehouse-sort, #stock-count-search, #lot-search, #lot-warehouse, #lot-status, #reservation-search, #reorder-search, #reorder-lead, [data-page-size]") ? {id:focused.id,start:focused.selectionStart,end:focused.selectionEnd} : null;
   ensureListPage(currentView);
   if (currentView === "counts") ensureStockCountView();
   if (currentView === "team") ensureTeam();
@@ -1159,6 +1231,7 @@ async function submitForm(form) {
   error.textContent = "";
   error.classList.remove("visible");
   try {
+    if (form.id === "reservation-form") await saveReservation(form);
     if (form.id === "product-form") await saveProduct(form);
     if (form.id === "warehouse-form") await saveWarehouse(form);
     if (form.id === "movement-form") await saveMovement(form);
@@ -1213,6 +1286,7 @@ document.addEventListener("click", (event) => {
   const actionElement = event.target.closest("[data-action]");
   if (!actionElement) return;
   const { action } = actionElement.dataset;
+  if (action?.startsWith("reservation-")) { openReservation(actionElement.dataset); return; }
   if (action?.startsWith("count-")) { void handleStockCountAction(action, actionElement); return; }
   if (action?.startsWith("team-")) { handleTeamAction(action, actionElement); return; }
   if (action?.startsWith("purchase-")) { handlePurchaseAction(action, actionElement); return; }
@@ -1225,7 +1299,7 @@ document.addEventListener("click", (event) => {
   if (action === "clear-page-search") {
     currentSearch = "";
     $("#global-search").value = "";
-    const searchId = currentView === "products" ? "#product-search" : currentView === "inventory" ? "#inventory-search" : currentView === "warehouses" ? "#warehouse-search" : "#movement-search";
+    const searchId = currentView === "reservations" ? "#reservation-search" : currentView === "products" ? "#product-search" : currentView === "inventory" ? "#inventory-search" : currentView === "warehouses" ? "#warehouse-search" : "#movement-search";
     reloadList();
     $(searchId)?.focus();
     return;
@@ -1309,13 +1383,18 @@ document.addEventListener("submit", (event) => {
     void submitLogin(event.target);
     return;
   }
-  if (event.target.matches("#product-form, #warehouse-form, #movement-form")) {
+  if (event.target.matches("#product-form, #warehouse-form, #movement-form, #reservation-form")) {
     event.preventDefault();
     void submitForm(event.target);
   }
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.matches("#reservation-status")) {
+    reservationStatus = event.target.value;
+    reloadList();
+    return;
+  }
   if (event.target.matches("[data-notification-filter]")) {
     notificationFilters[event.target.dataset.notificationFilter] = event.target.value;
     void loadNotificationPage(1);
@@ -1367,7 +1446,7 @@ document.addEventListener("input", (event) => {
   }
   if (event.target.matches("#movement-barcode")) { stopBarcodeLookup(); stopBarcodeCamera(); setBarcodeStatus(""); return; }
   if(event.target.matches("#movement-product-search")){scheduleMovementProductSearch(event.target.value);return;}
-  if(event.target.matches("#global-search, #product-search, #inventory-search, #movement-search, #warehouse-search, #lot-search, #reorder-search")){
+  if(event.target.matches("#global-search, #product-search, #inventory-search, #movement-search, #warehouse-search, #lot-search, #reservation-search, #reorder-search")){
     currentSearch=event.target.value;$("#global-search").value=currentSearch;
     if(["overview", "counts", "team", "reports", "suppliers", "purchases"].includes(currentView)){currentView="products";location.hash="products";$("#sidebar").classList.remove("open");}
     reloadList({delay:250});

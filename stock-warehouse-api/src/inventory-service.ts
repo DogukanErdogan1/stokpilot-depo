@@ -31,6 +31,16 @@ function ensureProductAndWarehouse(workspaceId: string, productId: string, wareh
   if (warehouse.archived) throw new AppError(409, "WAREHOUSE_ARCHIVED", "Arşivlenmiş depoda stok işlemi yapılamaz.");
 }
 
+export function planReservation(workspaceId: string, productId: string, warehouseId: string, quantity: number): LotDelta[] {
+  ensureProductAndWarehouse(workspaceId, productId, warehouseId);
+  const balance = db.prepare(`SELECT quantity FROM inventory_balances
+    WHERE workspace_id = ? AND product_id = ? AND warehouse_id = ?`)
+    .get(workspaceId, productId, warehouseId) as { quantity: number } | undefined;
+  return planLotChange(workspaceId, {
+    productId, warehouseId, quantityDelta: -quantity, type: "OUTBOUND",
+  }, balance?.quantity ?? 0);
+}
+
 function applyStockChange(workspaceId: string, change: StockChange) {
   ensureProductAndWarehouse(workspaceId, change.productId, change.warehouseId);
 
@@ -81,6 +91,7 @@ export function createStockMovement(workspaceId: string, actor: MovementActor, i
   productId: string;
   warehouseId: string;
   type: "INBOUND" | "OUTBOUND";
+  lots?: LotDelta[];
   quantity: number;
   note?: string | null;
   referenceId?: string;

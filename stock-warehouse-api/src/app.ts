@@ -17,6 +17,7 @@ export async function buildApp() {
 
   const publicApiPaths = new Set(["/api/auth/session", "/api/auth/login", "/api/auth/demo-login", "/api/auth/logout"]);
   const operatorActions = new Set([
+    "POST /api/reservations", "POST /api/reservations/:id/ship", "POST /api/reservations/:id/cancel",
     "POST /api/stock-movements", "POST /api/inventory/adjustments", "POST /api/transfers",
     "POST /api/stock-counts", "PATCH /api/stock-counts/:id/items", "POST /api/stock-counts/:id/finish",
     "POST /api/purchase-orders/:id/receipts",

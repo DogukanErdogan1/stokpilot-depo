@@ -78,7 +78,13 @@ Tarihi geçmiş ürünü imha ettiğinde ilgili parti için **Sayım düzeltmesi
 
 **Sipariş önerileri** ekranında depoyu, geçmiş çıkış dönemini ve tahmini tedarik süresini seç. Varsayılan değerler 30 tamamlanmış gün ve 7 günlük tedarik süresidir. Yalnızca normal stok çıkışları tüketim sayılır. Stok kaydı, dönem içinde çıkışı veya açık siparişi bulunan ürün ve depo çiftleri değerlendirilir.
 
-Önerilen miktar = yukarı yuvarlanan teslimat süresi tüketimi + minimum stok − kullanılabilir stok − süresinde beklenen teslimatlar. Yalnızca sıfırdan büyük sonuçlar gösterilir. Mevcut stoka süresi geçmiş partiler dahil edilmez. Açık veya kısmen teslim alınmış siparişlerin yalnızca kalan miktarı kullanılır. Teslimat tarihi geçmiş, tarihi belirsiz veya tedarik süresinden sonraki teslimatlar ayrı gösterilir.
+Önerilen miktar = yukarı yuvarlanan teslimat süresi tüketimi + minimum stok − kullanılabilir stok − süresinde beklenen teslimatlar. Yalnızca sıfırdan büyük sonuçlar gösterilir. Kullanılabilir miktar hesaplanırken süresi geçmiş partiler ve aktif rezervasyonlar düşülür. Açık veya kısmen teslim alınmış siparişlerin yalnızca kalan miktarı kullanılır. Teslimat tarihi geçmiş, tarihi belirsiz veya tedarik süresinden sonraki teslimatlar ayrı gösterilir.
+
+## Stok rezervasyonu
+
+Yönetici veya operatör olarak **Stok durumu → Ayır** ile miktarı gir. Sipariş ya da müşteri referansı ve son gün isteğe bağlıdır. Önce son kullanma tarihi en yakın geçerli partiler, ardından partisiz stok ayrılır. Rezervasyonun tamamı, seçtiğin gün ile ayrılan en erken parti SKT’sinden hangisi önceyse o günün sonunda (Türkiye saatiyle) sona erer. Tarih girilmemiş ve yalnızca partisiz stok ayrılmışsa süre sınırı yoktur.
+
+**Rezervasyonlar** ekranında kayıtları ara ve duruma göre filtrele. **Sevk et** ayrılan miktarın tamamını tek stok çıkışıyla düşer. **İptal et** fiziksel stoğu değiştirmeden miktarı serbest bırakır. Görüntüleyiciler geçmişi inceleyebilir.
 
 Yönetici **Forma aktar** ile ürünü, depoyu ve önerilen miktarı yeni satın alma siparişine aktarabilir. Miktar değiştirilebilir. Tedarikçiyi ve alış fiyatını seçip formu kaydettiğinde sipariş oluşur.
 

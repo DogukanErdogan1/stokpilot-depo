@@ -105,6 +105,37 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_lot_balances_warehouse ON stock_lot_balances(warehouse_id, lot_id);
   CREATE INDEX IF NOT EXISTS idx_movement_lots_lot ON stock_movement_lots(lot_id);
 
+  CREATE TABLE IF NOT EXISTS stock_reservations (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL REFERENCES products(id),
+    warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+    request_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    reference TEXT,
+    requested_expiry TEXT,
+    expires_on TEXT,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SHIPPED','CANCELLED')),
+    created_by TEXT NOT NULL,
+    creator_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    closed_by TEXT,
+    closer_id TEXT,
+    closed_at TEXT,
+    UNIQUE (workspace_id, request_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_reservation_stock ON stock_reservations(workspace_id, product_id, warehouse_id, status, expires_on);
+  CREATE INDEX IF NOT EXISTS idx_reservation_list ON stock_reservations(workspace_id, created_at DESC, id DESC);
+  CREATE TABLE IF NOT EXISTS reservation_lots (
+    reservation_id TEXT NOT NULL REFERENCES stock_reservations(id) ON DELETE CASCADE,
+    lot_id TEXT NOT NULL REFERENCES stock_lots(id),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    PRIMARY KEY (reservation_id, lot_id)
+  );
+  CREATE VIEW IF NOT EXISTS active_reservations AS
+    SELECT * FROM stock_reservations WHERE status = 'ACTIVE'
+      AND (expires_on IS NULL OR expires_on >= date('now', '+3 hours'));
+
   CREATE TABLE IF NOT EXISTS stock_counts (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

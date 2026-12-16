@@ -24,6 +24,20 @@ function environment(responder) {
  vm.runInContext(source,context);vm.runInContext('render=()=>{};',context);
  return {run:code=>vm.runInContext(code,context),requests,elements,document,window,listeners};
 }
+test('reservation list escapes details and limits actions to active stock and permitted roles',()=>{
+ const env=environment();
+ env.run(`currentUser={role:"operator"}; reservationStatus="ACTIVE";
+   listPages.reservations.items=[{productName:"Koli",sku:"K",warehouseName:"Ana",quantity:3,
+   reference:"<b>123</b>",lots:[{code:"LOT",quantity:2}],unit:"adet",status:"ACTIVE",
+   createdBy:"Operator",createdAt:"2026-12-01T10:00:00Z"}]`);
+ assert.equal(env.run('listParams("reservations").get("status")'),"ACTIVE");
+ const html=env.run('renderReservations()');
+ assert.match(html,/&lt;b&gt;123&lt;\/b&gt;/);
+ assert.match(html,/Partisiz × 1/);
+ assert.match(html,/reservation-ship/);
+ assert.doesNotMatch(env.run('currentUser.role="viewer";renderReservations()'),/reservation-ship/);
+ assert.doesNotMatch(env.run('currentUser.role="admin";listPages.reservations.items[0].status="EXPIRED";renderReservations()'),/reservation-cancel/);
+});
 test('initial load requests a bounded overview and one product page, never the full inventory',async()=>{
  const env=environment();await env.run('refreshState()');
  assert.equal(env.requests.length,2);assert.equal(env.requests[0].path,'/api/overview');

@@ -25,12 +25,34 @@ export function findLot(workspaceId: string, productId: string, warehouseId: str
     WHERE l.workspace_id = ? AND l.product_id = ? AND l.code = ?`).get(warehouseId, workspaceId, productId, code) as Lot | undefined;
 }
 
+function reservedStock(workspaceId: string, productId: string, warehouseId: string) {
+  const rows = db.prepare(`SELECT r.id, r.quantity, a.lot_id, a.quantity AS allocated
+    FROM active_reservations r LEFT JOIN reservation_lots a ON a.reservation_id = r.id
+    WHERE r.workspace_id = ? AND r.product_id = ? AND r.warehouse_id = ?`)
+    .all(workspaceId, productId, warehouseId) as {
+      id: string; quantity: number; lot_id: string | null; allocated: number | null;
+    }[];
+  const totals = new Map<string, number>();
+  const byLot = new Map<string, number>();
+  for (const row of rows) {
+    totals.set(row.id, row.quantity);
+    if (row.lot_id) byLot.set(row.lot_id, (byLot.get(row.lot_id) ?? 0) + (row.allocated ?? 0));
+  }
+  const total = [...totals.values()].reduce((sum, value) => sum + value, 0);
+  const untracked = total - [...byLot.values()].reduce((sum, value) => sum + value, 0);
+  return { total, byLot, untracked };
+}
+
+function reservedError() {
+  return new AppError(409, "STOCK_RESERVED", "Stok başka bir işlem için ayrılmış. Kullanılabilir miktarı kontrol edin.");
+}
+
 export function planLotChange(workspaceId: string, change: {
   productId: string; warehouseId: string; type: string; quantityDelta: number;
   lotCode?: string; expiresOn?: string; lots?: LotDelta[];
 }, currentQuantity: number): LotDelta[] {
-  if (change.lots) return change.lots;
   const { productId, warehouseId, lotCode, expiresOn, type, quantityDelta } = change;
+  if (change.lots && type === "TRANSFER_IN") return change.lots;
   if (lotCode) {
     const lot = findLot(workspaceId, productId, warehouseId, lotCode);
     if (type === "INBOUND" && expiresOn) {
@@ -48,30 +70,51 @@ export function planLotChange(workspaceId: string, change: {
     if (type === "OUTBOUND" && lot.expiresOn < stockDate()) {
       throw new AppError(409, "LOT_EXPIRED", "Tarihi geçmiş partinin çıkışı yapılamaz. İmha için partiye sayım düzeltmesi uygula.");
     }
+    if (quantityDelta < 0 && lot.quantity + quantityDelta <
+        (reservedStock(workspaceId, productId, warehouseId).byLot.get(lot.id) ?? 0)) throw reservedError();
     return [{ id: lot.id, delta: quantityDelta }];
   }
   if (quantityDelta > 0) return [];
 
   const lots = lotsAt(workspaceId, productId, warehouseId);
   const untracked = currentQuantity - lots.reduce((sum, lot) => sum + lot.quantity, 0);
+  const held = reservedStock(workspaceId, productId, warehouseId);
+  const freeUntracked = untracked - held.untracked;
   if (type === "ADJUSTMENT") {
     if (-quantityDelta > untracked) {
       throw new AppError(409, "LOT_COUNT_REQUIRED", "Sayım sonucu kayıtlı parti toplamının altında. Önce ilgili partileri ayrı ayrı düzelt.");
     }
+    if (-quantityDelta > freeUntracked) throw reservedError();
     return [];
   }
 
   const today = stockDate();
   let remaining = -quantityDelta;
+  if (change.lots) {
+    // Shipment uses the original allocation even if a newer receipt changed FEFO order.
+    const stock = new Map(lots.map(lot => [lot.id, lot]));
+    for (const { id, delta } of change.lots) {
+      const lot = stock.get(id);
+      if (!lot || delta >= 0 || lot.expiresOn < today || lot.quantity + delta < (held.byLot.get(id) ?? 0)) {
+        throw new AppError(409, "ALLOCATION_UNAVAILABLE", "Ayrılan parti artık sevk edilemiyor.");
+      }
+      stock.delete(id);
+      remaining += delta;
+    }
+    if (remaining < 0 || remaining > freeUntracked) throw reservedError();
+    return change.lots;
+  }
   const changes: LotDelta[] = [];
   for (const lot of lots) {
     if (type === "OUTBOUND" && lot.expiresOn < today) continue;
-    const used = Math.min(remaining, lot.quantity);
+    const used = Math.min(remaining, lot.quantity - (held.byLot.get(lot.id) ?? 0));
+    if (used <= 0) continue;
     changes.push({ id: lot.id, delta: -used });
     remaining -= used;
     if (!remaining) break;
   }
-  if (remaining > untracked) {
+  if (remaining > freeUntracked) {
+    if (held.total) throw reservedError();
     throw new AppError(409, "LOT_STOCK_UNAVAILABLE", "Son kullanma tarihi geçmemiş ve partisiz stok, çıkış için yeterli değil.");
   }
   return changes;

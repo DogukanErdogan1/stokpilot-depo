@@ -40,13 +40,19 @@ export function listReorderSuggestions(workspaceId: string, query: z.infer<typeo
       WHERE l.workspace_id = s.workspace_id AND l.expires_on < s.today AND b.quantity > 0
         AND (s.warehouse_id = '' OR b.warehouse_id = s.warehouse_id)
       GROUP BY l.product_id, b.warehouse_id
+    ), reserved AS (
+      SELECT r.product_id, r.warehouse_id, SUM(r.quantity) AS quantity
+      FROM settings s CROSS JOIN active_reservations r
+      WHERE r.workspace_id = s.workspace_id AND (s.warehouse_id = '' OR r.warehouse_id = s.warehouse_id)
+      GROUP BY r.product_id, r.warehouse_id
     ), pairs AS (
       SELECT product_id, warehouse_id FROM balances
       UNION SELECT product_id, warehouse_id FROM outbound
       UNION SELECT product_id, warehouse_id FROM pending
     ), demand AS (
       SELECT p.id AS productId, p.name AS productName, p.sku, p.unit, w.id AS warehouseId, w.name AS warehouseName,
-        p.minimum_stock_quantity AS minimum, MAX(0, COALESCE(b.quantity, 0) - COALESCE(e.quantity, 0)) AS available,
+        p.minimum_stock_quantity AS minimum, COALESCE(h.quantity, 0) AS reserved,
+        MAX(0, COALESCE(b.quantity, 0) - COALESCE(e.quantity, 0) - COALESCE(h.quantity, 0)) AS available,
         COALESCE(e.quantity, 0) AS expiredQuantity, COALESCE(a.quantity, 0) AS outboundQuantity,
         COALESCE(a.quantity, 0) * 1.0 / s.history_days AS dailyOutbound,
         CAST((COALESCE(a.quantity, 0) * s.lead_days + s.history_days - 1) / s.history_days AS INTEGER) AS leadDemand,
@@ -59,6 +65,7 @@ export function listReorderSuggestions(workspaceId: string, query: z.infer<typeo
       LEFT JOIN outbound a ON a.product_id = k.product_id AND a.warehouse_id = k.warehouse_id
       LEFT JOIN pending o ON o.product_id = k.product_id AND o.warehouse_id = k.warehouse_id
       LEFT JOIN expired e ON e.product_id = k.product_id AND e.warehouse_id = k.warehouse_id
+      LEFT JOIN reserved h ON h.product_id = k.product_id AND h.warehouse_id = k.warehouse_id
     ), recommendations AS (
       SELECT *, leadDemand + minimum - available - dueQuantity AS suggestedQuantity FROM demand
     )`;

@@ -112,6 +112,18 @@ export const purchaseListQuery = z.object({
   status: z.enum(["OPEN", "PARTIAL", "RECEIVED", "CANCELLED"]).optional(),
 });
 const purchaseQuantity = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+export const reservationQuerySchema = z.object({
+  ...purchasingSearch,
+  status: z.enum(["ACTIVE", "SHIPPED", "CANCELLED", "EXPIRED"]).optional(),
+});
+export const reservationSchema = z.object({
+  requestId: z.string().uuid(),
+  productId: z.string().uuid(),
+  warehouseId: z.string().uuid(),
+  quantity: purchaseQuantity,
+  reference: z.string().trim().max(120).optional(),
+  expiresOn: calendarDate.optional(),
+}).strict();
 export const createPurchaseSchema = z.object({
   requestId: z.string().uuid(),
   supplierId: z.string().uuid(),
